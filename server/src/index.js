@@ -36,7 +36,7 @@ wss.on('connection', (ws) => {
     if (!role) {
       if (ws._pairApproved && msg.type === 'DEVICE_READY') {
         role = 'device'; id = ws._pairedDeviceId; devices.set(id, ws);
-        broadcast({ type: 'DEVICE_ONLINE', deviceId: id }); return;
+        broadcastOwners({ type: 'DEVICE_ONLINE', deviceId: id }); return;
       }
       if (msg.type === 'OWNER_AUTH' && auth(msg.token)) { role = 'owner'; ws._role = 'owner'; send(ws, { type: 'AUTH_OK', devices: [...devices.keys()] }); return; }
       if (msg.type === 'DEVICE_PAIR_REQUEST') {
@@ -90,8 +90,8 @@ wss.on('connection', (ws) => {
     }
   });
   ws.on('close', () => {
-    if (role === 'device' && devices.get(id) === ws) { devices.delete(id); broadcast({ type: 'DEVICE_OFFLINE', deviceId: id }); }
+    if (role === 'device' && devices.get(id) === ws) { devices.delete(id); broadcastOwners({ type: 'DEVICE_OFFLINE', deviceId: id }); }
   });
 });
-function broadcast(obj) { for (const ws of wss.clients) if (ws.readyState === WebSocket.OPEN) send(ws, obj); }
+function broadcastOwners(obj) { for (const ws of wss.clients) if (ws.readyState === WebSocket.OPEN && ws._role === 'owner') send(ws, obj); }
 server.listen(PORT, '0.0.0.0', () => console.log(`Relay listening on :${PORT}; use TLS proxy in production`));
