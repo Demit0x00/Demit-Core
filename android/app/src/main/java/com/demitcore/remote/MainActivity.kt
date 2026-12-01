@@ -7,6 +7,7 @@ import android.widget.*
 import okhttp3.*
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 
 class MainActivity : Activity() {
     private val client = OkHttpClient.Builder().readTimeout(0, TimeUnit.MILLISECONDS).build()
@@ -24,7 +25,7 @@ class MainActivity : Activity() {
         fun field(hint: String, secret: Boolean = false): EditText = EditText(this).apply { this.hint = hint; setTextColor(Color.WHITE); setHintTextColor(Color.LTGRAY); if(secret) inputType= android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD }
         url = field("Relay wss://host")
         token = field("Owner token (controller)", true)
-        deviceId = field("Device ID")
+        deviceId = field("Device ID").apply { setText("android-" + UUID.randomUUID().toString().take(8)) }
         code = field("Pair code from Target")
         status = TextView(this).apply { text="DISCONNECTED"; setTextColor(Color.CYAN); textSize=18f }
         log = TextView(this).apply { setTextColor(Color.WHITE); text="Consent-based Android phone support\n"; textSize=14f }
@@ -39,8 +40,8 @@ class MainActivity : Activity() {
         root.addView(button("STATUS selected device", { command("STATUS") }))
         root.addView(button("RING selected device", { command("RING") }))
         root.addView(button("Disconnect", { socket?.close(1000,"user"); socket=null; status.text="DISCONNECTED" }))
-        val scroll = ScrollView(this); scroll.addView(log); root.addView(scroll, LinearLayout.LayoutParams(-1,0,1f))
-        setContentView(root)
+        val scroll = ScrollView(this); scroll.addView(root)
+        setContentView(scroll)
     }
     private fun say(s: String) { runOnUiThread { log.append("$s\n") } }
     private fun connectController() {
@@ -64,12 +65,16 @@ class MainActivity : Activity() {
                         "AUTH_OK" -> say("Controller authenticated.")
                         "PAIR_SUCCESS" -> say("Pairing completed: " + msg.optString("deviceId"))
                         "DEVICES" -> say("Devices: " + msg.optJSONArray("devices"))
+                        "DEVICE_ONLINE" -> say("Device online: " + msg.optString("deviceId"))
+                        "DEVICE_OFFLINE" -> say("Device offline: " + msg.optString("deviceId"))
+                        "COMMAND_RESULT" -> say("Result [" + msg.optString("deviceId") + "]: " + msg.optString("result"))
+                        "ERROR" -> say("Relay error: " + msg.optString("message"))
                         "COMMAND" -> { val cmd=msg.optString("command"); val result=when(cmd) { "PING" -> "PONG"; "STATUS" -> "APP_ACTIVE"; "RING" -> "RING_REQUEST_RECEIVED"; else -> "REJECTED" }; webSocket.send(JSONObject().put("type","COMMAND_RESULT").put("commandId",msg.optString("commandId")).put("result",result).toString()); say("Allowlisted command received: " + cmd) }
                         else -> say(text)
                     }
                 } catch(e:Exception) { say("Message parse error") }
             }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { runOnUiThread { status.text="CONNECTION ERROR" }; say("Connection failed: " + t.message) }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) { runOnUiThread { status.text="CONNECTION ERROR" }; say("Connection failed: " + (t.message ?: "network error")) }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) { runOnUiThread { status.text="DISCONNECTED" }; say("Closed") }
         })
     }
