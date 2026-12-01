@@ -2,6 +2,9 @@ package com.demitcore.remote
 
 import android.app.Activity
 import android.os.Bundle
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.Manifest
 import android.graphics.Color
 import android.widget.*
 import okhttp3.*
@@ -39,7 +42,7 @@ class MainActivity : Activity() {
         root.addView(button("PING selected device", { command("PING") }))
         root.addView(button("STATUS selected device", { command("STATUS") }))
         root.addView(button("RING selected device", { command("RING") }))
-        root.addView(button("Disconnect", { socket?.close(1000,"user"); socket=null; status.text="DISCONNECTED" }))
+        root.addView(button("Disconnect", { socket?.close(1000,"user"); socket=null; stopTargetNotice(); status.text="DISCONNECTED" }))
         root.addView(TextView(this).apply { text="Activity log"; setTextColor(Color.CYAN); textSize=16f })
         root.addView(log, LinearLayout.LayoutParams(-1, 240))
         val scroll = ScrollView(this); scroll.addView(root)
@@ -51,8 +54,21 @@ class MainActivity : Activity() {
         ws?.let { socket=it; it.send(JSONObject().put("type","OWNER_AUTH").put("token",token.text.toString()).toString()) }
     }
     private fun connectTarget() {
+        startTargetNoticeIfAllowed()
         val ws = connectSocket()
         ws?.let { socket=it; it.send(JSONObject().put("type","DEVICE_PAIR_REQUEST").toString()) }
+    }
+    private fun startTargetNoticeIfAllowed() {
+        if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 501)
+        }
+        val intent = Intent(this, TargetSessionService::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(intent) else startService(intent)
+    }
+    private fun stopTargetNotice() { stopService(Intent(this, TargetSessionService::class.java)) }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 501 && (grantResults.isEmpty() || grantResults[0] != PackageManager.PERMISSION_GRANTED)) say("Notification permission denied. Target session notice may be hidden by Android.")
     }
     private fun connectSocket(): WebSocket? {
         val endpoint=url.text.toString().trim()
@@ -92,5 +108,5 @@ class MainActivity : Activity() {
         if(id.isBlank()) { say("Enter a device ID first."); return }
         socket?.send(JSONObject().put("type","COMMAND").put("deviceId",id).put("command",cmd).put("commandId",cmd.lowercase()+"-"+System.currentTimeMillis()).toString()) ?: say("Connect controller first.")
     }
-    override fun onDestroy() { socket?.close(1000,"activity destroyed"); client.dispatcher.executorService.shutdown(); super.onDestroy() }
+    override fun onDestroy() { socket?.close(1000,"activity destroyed"); stopTargetNotice(); client.dispatcher.executorService.shutdown(); super.onDestroy() }
 }
