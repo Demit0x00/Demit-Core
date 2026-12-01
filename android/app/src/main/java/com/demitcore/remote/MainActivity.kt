@@ -60,7 +60,7 @@ class MainActivity : Activity() {
                 try {
                     val msg=JSONObject(text); when(msg.optString("type")) {
                         "PAIR_CODE" -> { code.setText(msg.optString("code")); say("Pair code received; expires in " + msg.optInt("expiresIn") + " seconds.") }
-                        "PAIRED" -> { deviceId.setText(msg.optString("deviceId")); say("Paired. Keep the target app visible.") }
+                        "PAIRED" -> { val pairedId=msg.optString("deviceId"); deviceId.setText(pairedId); webSocket.send(JSONObject().put("type","DEVICE_READY").toString()); say("Paired and online: " + pairedId + ". Keep the target app visible.") }
                         "AUTH_OK" -> say("Controller authenticated.")
                         "PAIR_SUCCESS" -> say("Pairing completed: " + msg.optString("deviceId"))
                         "DEVICES" -> say("Devices: " + msg.optJSONArray("devices"))
