@@ -3,7 +3,7 @@ on:
   push:
     paths: ['android/**', 'server/**', '.github/workflows/android-build.yml']
   pull_request:
-    paths: ['android/**', '.github/workflows/android-build.yml']
+    paths: ['android/**', 'server/**', '.github/workflows/android-build.yml']
   workflow_dispatch:
 jobs:
   relay-check:
