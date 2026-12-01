@@ -1,11 +1,21 @@
 name: Android build
 on:
   push:
-    paths: ['android/**', '.github/workflows/android-build.yml']
+    paths: ['android/**', 'server/**', '.github/workflows/android-build.yml']
   pull_request:
     paths: ['android/**', '.github/workflows/android-build.yml']
   workflow_dispatch:
 jobs:
+  relay-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Syntax check relay
+        working-directory: server
+        run: node --check src/index.js
   build:
     runs-on: ubuntu-latest
     steps:
