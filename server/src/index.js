@@ -9,6 +9,10 @@ if (OWNER_TOKEN.length < 32) { console.error('OWNER_TOKEN must be at least 32 ch
 
 const devices = new Map();
 const pending = new Map();
+const pairAttempts = new WeakMap();
+const MAX_PENDING = 100;
+const MAX_PAIR_ATTEMPTS = 8;
+const PAIR_ATTEMPT_WINDOW_MS = 10 * 60 * 1000;
 const server = createServer((req, res) => {
   if (req.url === '/health' && req.method === 'GET') {
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -34,9 +38,13 @@ wss.on('connection', (ws) => {
         role = 'device'; id = ws._pairedDeviceId; devices.set(id, ws);
         broadcast({ type: 'DEVICE_ONLINE', deviceId: id }); return;
       }
-      if (msg.type === 'OWNER_AUTH' && auth(msg.token)) { role = 'owner'; send(ws, { type: 'AUTH_OK', devices: [...devices.keys()] }); return; }
+      if (msg.type === 'OWNER_AUTH' && auth(msg.token)) { role = 'owner'; ws._role = 'owner'; send(ws, { type: 'AUTH_OK', devices: [...devices.keys()] }); return; }
       if (msg.type === 'DEVICE_PAIR_REQUEST') {
-        cleanup(); const code = String(randomInt(100000, 999999));
+        cleanup();
+        // A target may hold only one active code; requesting another invalidates the previous one.
+        for (const [oldCode, entry] of pending) if (entry.ws === ws) pending.delete(oldCode);
+        if (pending.size >= MAX_PENDING) { send(ws, { type: 'ERROR', message: 'Pairing temporarily busy; retry shortly' }); return; }
+        const code = String(randomInt(100000, 999999));
         pending.set(code, { expiresAt: Date.now() + CODE_TTL * 1000, ws });
         send(ws, { type: 'PAIR_CODE', code, expiresIn: CODE_TTL }); return;
       }
@@ -45,14 +53,23 @@ wss.on('connection', (ws) => {
     if (role === 'device') {
       if (msg.type === 'HEARTBEAT') { send(ws, { type: 'HEARTBEAT_ACK', at: Date.now() }); return; }
       if (msg.type === 'COMMAND_RESULT' && typeof msg.commandId === 'string') {
-        broadcast({ type: 'COMMAND_RESULT', deviceId: id, commandId: msg.commandId, result: String(msg.result || '').slice(0, 1000) }); return;
+        // Deliver results only to authenticated controllers.
+        for (const client of wss.clients) if (client.readyState === WebSocket.OPEN && client._role === 'owner')
+          send(client, { type: 'COMMAND_RESULT', deviceId: id, commandId: msg.commandId, result: String(msg.result || '').slice(0, 1000) });
+        return;
       }
       send(ws, { type: 'ERROR', message: 'Unsupported device message' }); return;
     }
     if (role === 'owner') {
       if (msg.type === 'LIST_DEVICES') { send(ws, { type: 'DEVICES', devices: [...devices.keys()] }); return; }
       if (msg.type === 'PAIR_DEVICE' && typeof msg.code === 'string' && typeof msg.deviceId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(msg.deviceId)) {
-        cleanup(); const entry = pending.get(msg.code);
+        cleanup();
+        const now = Date.now();
+        let attempts = pairAttempts.get(ws) || { startedAt: now, count: 0 };
+        if (now - attempts.startedAt > PAIR_ATTEMPT_WINDOW_MS) attempts = { startedAt: now, count: 0 };
+        attempts.count += 1; pairAttempts.set(ws, attempts);
+        if (attempts.count > MAX_PAIR_ATTEMPTS) { send(ws, { type: 'ERROR', message: 'Pairing attempts limited; reconnect later' }); ws.close(1008, 'pair attempt limit'); return; }
+        const entry = pending.get(msg.code);
         if (!entry || entry.expiresAt <= Date.now()) { send(ws, { type: 'ERROR', message: 'Pairing code expired or invalid' }); return; }
         if (devices.has(msg.deviceId)) { send(ws, { type: 'ERROR', message: 'Device ID already paired/online' }); return; }
         pending.delete(msg.code); const deviceSocket = entry.ws; deviceSocket._pairedDeviceId = msg.deviceId;
