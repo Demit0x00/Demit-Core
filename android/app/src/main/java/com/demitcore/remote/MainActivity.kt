@@ -40,6 +40,8 @@ class MainActivity : Activity() {
         root.addView(button("STATUS selected device", { command("STATUS") }))
         root.addView(button("RING selected device", { command("RING") }))
         root.addView(button("Disconnect", { socket?.close(1000,"user"); socket=null; status.text="DISCONNECTED" }))
+        root.addView(TextView(this).apply { text="Activity log"; setTextColor(Color.CYAN); textSize=16f })
+        root.addView(log, LinearLayout.LayoutParams(-1, 240))
         val scroll = ScrollView(this); scroll.addView(root)
         setContentView(scroll)
     }
